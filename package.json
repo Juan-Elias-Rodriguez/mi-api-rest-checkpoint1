@@ -1,0 +1,14 @@
+{
+  "name": "mi-api-rest-checkpoint1",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Base operativa de una API REST en Cloudflare Workers",
+  "scripts": {
+    "dev": "wrangler dev",
+    "start": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

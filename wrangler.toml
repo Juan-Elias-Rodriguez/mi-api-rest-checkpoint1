@@ -1,3 +1,10 @@
 name = "mi-api-rest-checkpoint1"
 main = "src/index.ts"
 compatibility_date = "2024-03-01"
+
+[vars]
+CORS_ORIGIN = "*"
+
+[[kv_namespaces]]
+binding = "PRODUCTOS_KV"
+id = "cb451c0cae334e5e8846392a85b2c464"

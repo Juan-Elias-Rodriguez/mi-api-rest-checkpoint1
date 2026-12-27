@@ -1,4 +1,5 @@
 import { Hono } from 'hono'
+import { cors } from 'hono/cors'
 
 interface Producto {
   id: string
@@ -7,13 +8,28 @@ interface Producto {
   categoria: string
 }
 
-const app = new Hono()
+type Bindings = {
+  PRODUCTOS_KV: KVNamespace
+  CORS_ORIGIN?: string
+}
 
-const productos: Producto[] = [
-  { id: '1', nombre: 'Teclado mecánico', precio: 45000, categoria: 'periféricos' },
-  { id: '2', nombre: 'Mouse inalámbrico', precio: 18000, categoria: 'periféricos' },
-  { id: '3', nombre: 'Monitor 24 pulgadas', precio: 220000, categoria: 'monitores' }
-]
+const PREFIJO = 'producto:'
+
+const app = new Hono<{ Bindings: Bindings }>()
+
+app.use('*', async (c, next) => {
+  const inicio = Date.now()
+  await next()
+  console.log(`${c.req.method} ${c.req.path} -> ${c.res.status} (${Date.now() - inicio} ms)`)
+})
+
+app.use('/api/*', (c, next) =>
+  cors({
+    origin: c.env.CORS_ORIGIN ?? '*',
+    allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+    allowHeaders: ['Content-Type']
+  })(c, next)
+)
 
 function validarProducto(body: Partial<Producto>): string | null {
   if (!body.nombre || typeof body.nombre !== 'string') {
@@ -28,37 +44,55 @@ function validarProducto(body: Partial<Producto>): string | null {
   return null
 }
 
+async function leerCuerpo(c: { req: { json: <T>() => Promise<T> } }): Promise<Partial<Producto> | null> {
+  try {
+    return await c.req.json<Partial<Producto>>()
+  } catch {
+    return null
+  }
+}
+
 app.get('/', (c) => {
   return c.json(
     {
-      message: 'API de productos con Hono',
-      version: '2.0.0',
-      endpoints: ['GET /productos', 'GET /productos/:id', 'POST /productos', 'PUT /productos/:id', 'DELETE /productos/:id']
+      message: 'API de productos con Hono y Cloudflare KV',
+      version: '3.0.0',
+      endpoints: [
+        'GET /api/productos',
+        'GET /api/productos/:id',
+        'POST /api/productos',
+        'PUT /api/productos/:id',
+        'DELETE /api/productos/:id'
+      ]
     },
     200
   )
 })
 
-app.get('/productos', (c) => {
-  return c.json({ message: 'Lista de productos', data: productos }, 200)
+app.get('/api/productos', async (c) => {
+  const lista = await c.env.PRODUCTOS_KV.list({ prefix: PREFIJO })
+  const valores = await Promise.all(lista.keys.map((k) => c.env.PRODUCTOS_KV.get(k.name)))
+  const data = valores
+    .filter((v): v is string => v !== null)
+    .map((v) => JSON.parse(v) as Producto)
+
+  return c.json({ message: 'Lista de productos', total: data.length, data }, 200)
 })
 
-app.get('/productos/:id', (c) => {
+app.get('/api/productos/:id', async (c) => {
   const id = c.req.param('id')
-  const producto = productos.find((p) => p.id === id)
+  const valor = await c.env.PRODUCTOS_KV.get(PREFIJO + id)
 
-  if (!producto) {
+  if (valor === null) {
     return c.json({ message: `No existe un producto con id ${id}` }, 404)
   }
 
-  return c.json({ message: 'Producto encontrado', data: producto }, 200)
+  return c.json({ message: 'Producto encontrado', data: JSON.parse(valor) as Producto }, 200)
 })
 
-app.post('/productos', async (c) => {
-  let body: Partial<Producto>
-  try {
-    body = await c.req.json<Partial<Producto>>()
-  } catch {
+app.post('/api/productos', async (c) => {
+  const body = await leerCuerpo(c)
+  if (!body) {
     return c.json({ message: 'El cuerpo de la solicitud debe ser un JSON válido' }, 400)
   }
 
@@ -73,22 +107,21 @@ app.post('/productos', async (c) => {
     precio: body.precio as number,
     categoria: body.categoria as string
   }
+  await c.env.PRODUCTOS_KV.put(PREFIJO + nuevo.id, JSON.stringify(nuevo))
 
   return c.json({ message: 'Producto creado', data: nuevo }, 201)
 })
 
-app.put('/productos/:id', async (c) => {
+app.put('/api/productos/:id', async (c) => {
   const id = c.req.param('id')
-  const existente = productos.find((p) => p.id === id)
+  const existente = await c.env.PRODUCTOS_KV.get(PREFIJO + id)
 
-  if (!existente) {
+  if (existente === null) {
     return c.json({ message: `No existe un producto con id ${id}` }, 404)
   }
 
-  let body: Partial<Producto>
-  try {
-    body = await c.req.json<Partial<Producto>>()
-  } catch {
+  const body = await leerCuerpo(c)
+  if (!body) {
     return c.json({ message: 'El cuerpo de la solicitud debe ser un JSON válido' }, 400)
   }
 
@@ -103,23 +136,30 @@ app.put('/productos/:id', async (c) => {
     precio: body.precio as number,
     categoria: body.categoria as string
   }
+  await c.env.PRODUCTOS_KV.put(PREFIJO + id, JSON.stringify(actualizado))
 
   return c.json({ message: 'Producto actualizado', data: actualizado }, 200)
 })
 
-app.delete('/productos/:id', (c) => {
+app.delete('/api/productos/:id', async (c) => {
   const id = c.req.param('id')
-  const existente = productos.find((p) => p.id === id)
+  const existente = await c.env.PRODUCTOS_KV.get(PREFIJO + id)
 
-  if (!existente) {
+  if (existente === null) {
     return c.json({ message: `No existe un producto con id ${id}` }, 404)
   }
 
+  await c.env.PRODUCTOS_KV.delete(PREFIJO + id)
   return c.json({ message: 'Producto eliminado', id }, 200)
 })
 
 app.notFound((c) => {
   return c.json({ message: 'Ruta no encontrada' }, 404)
+})
+
+app.onError((err, c) => {
+  console.error(`Error interno: ${err.message}`)
+  return c.json({ message: 'Error interno del servidor' }, 500)
 })
 
 export default app

@@ -4,31 +4,25 @@
 
 ## Descripción
 
-API REST de **productos** desarrollada con Hono y TypeScript sobre Cloudflare Workers. Es la evolución del Worker base del primer checkpoint (mismo repositorio y misma URL pública): ahora define rutas REST con los métodos GET, POST, PUT y DELETE, lee parámetros dinámicos, valida el cuerpo de las solicitudes y responde siempre con JSON y códigos de estado HTTP adecuados.
+API REST de **productos** serverless, desarrollada con Hono y TypeScript, persistente en Cloudflare KV y desplegada en Cloudflare Workers. Es la versión final del proyecto que empezó como un Worker base (módulo 1), pasó a una API REST con Hono (módulo 2) y ahora guarda los datos de forma permanente (módulo 3).
 
-Todavía no hay base de datos: las rutas trabajan con un arreglo temporal en memoria y simulan la creación, actualización y eliminación. La persistencia real (Cloudflare KV) se incorpora en el siguiente módulo.
-
-## Entidad elegida: Producto
-
-```ts
-interface Producto {
-  id: string
-  nombre: string
-  precio: number
-  categoria: string
-}
-```
+Incluye CRUD completo, validación de datos, manejo de errores con códigos HTTP, CORS, logs de cada petición y monitoreo en producción con `wrangler tail`.
 
 ## Tecnologías utilizadas
 
 - Cloudflare Workers
-- Hono
+- Cloudflare KV
+- Hono (con el middleware `hono/cors`)
 - TypeScript
 - Wrangler CLI 4
 - Node.js y npm
 - Git y GitHub
 
-## Instalación de dependencias
+## URL pública de la API
+
+https://mi-api-rest-checkpoint1.juan-elias-rod-qa.workers.dev
+
+## Instalación y ejecución
 
 Requisitos: Node.js y una cuenta de Cloudflare.
 
@@ -36,52 +30,53 @@ Requisitos: Node.js y una cuenta de Cloudflare.
 npm install
 ```
 
-## Ejecutar localmente
+Ejecutar localmente (Wrangler simula KV en tu máquina):
 
 ```bash
 npx wrangler dev
 ```
 
-La API queda disponible en `http://localhost:8787`.
-
-Para verificar los tipos de TypeScript:
+Verificar tipos:
 
 ```bash
 npm run typecheck
 ```
 
-## Desplegar
+Crear el namespace de KV en tu propia cuenta (una sola vez) y copiar el `id` que muestra en `wrangler.toml`:
 
-La primera vez hay que autenticarse:
+```bash
+npx wrangler kv namespace create PRODUCTOS_KV
+```
+
+Desplegar:
 
 ```bash
 npx wrangler login
-```
-
-Despliegue:
-
-```bash
 npx wrangler deploy
 ```
 
-## URL pública de la API
+Ver los logs en producción:
 
-https://mi-api-rest-checkpoint1.juan-elias-rod-qa.workers.dev
+```bash
+npx wrangler tail
+```
 
 ## Endpoints
 
 | Método | Ruta | Propósito | Códigos |
 | --- | --- | --- | --- |
 | GET | `/` | Información de la API y lista de endpoints | 200 |
-| GET | `/productos` | Lista todos los productos | 200 |
-| GET | `/productos/:id` | Devuelve un producto por su id | 200, 404 |
-| POST | `/productos` | Crea un producto (simulado) | 201, 400 |
-| PUT | `/productos/:id` | Actualiza un producto (simulado) | 200, 400, 404 |
-| DELETE | `/productos/:id` | Elimina un producto (simulado) | 200, 404 |
+| GET | `/api/productos` | Lista los productos guardados en KV | 200 |
+| GET | `/api/productos/:id` | Devuelve un producto por id | 200, 404 |
+| POST | `/api/productos` | Crea un producto y lo guarda en KV | 201, 400 |
+| PUT | `/api/productos/:id` | Actualiza un producto existente | 200, 400, 404 |
+| DELETE | `/api/productos/:id` | Elimina un producto | 200, 404 |
 
-Cualquier otra ruta responde `404` con un JSON.
+Cualquier otra ruta responde `404`. Un error inesperado responde `500` con un JSON genérico.
 
-## Cuerpo esperado en POST y PUT
+## Ejemplos de solicitudes y respuestas
+
+Cuerpo esperado en POST y PUT:
 
 ```json
 {
@@ -91,85 +86,104 @@ Cualquier otra ruta responde `404` con un JSON.
 }
 ```
 
-## Ejemplos de respuestas JSON
+Crear (`POST /api/productos`, 201):
 
-`GET /productos` (200):
-
-```json
-{
-  "message": "Lista de productos",
-  "data": [
-    { "id": "1", "nombre": "Teclado mecánico", "precio": 45000, "categoria": "periféricos" },
-    { "id": "2", "nombre": "Mouse inalámbrico", "precio": 18000, "categoria": "periféricos" },
-    { "id": "3", "nombre": "Monitor 24 pulgadas", "precio": 220000, "categoria": "monitores" }
-  ]
-}
+```bash
+curl -X POST https://mi-api-rest-checkpoint1.juan-elias-rod-qa.workers.dev/api/productos \
+  -H "Content-Type: application/json" \
+  -d '{"nombre":"Webcam","precio":32000,"categoria":"periféricos"}'
 ```
-
-`GET /productos/2` (200):
-
-```json
-{
-  "message": "Producto encontrado",
-  "data": { "id": "2", "nombre": "Mouse inalámbrico", "precio": 18000, "categoria": "periféricos" }
-}
-```
-
-`GET /productos/99` (404):
-
-```json
-{ "message": "No existe un producto con id 99" }
-```
-
-`POST /productos` (201):
 
 ```json
 {
   "message": "Producto creado",
-  "data": { "id": "54458b4c-63be-4e47-af1d-feae1e0ffb6b", "nombre": "Webcam", "precio": 32000, "categoria": "periféricos" }
+  "data": {
+    "id": "4094492b-52c2-40ef-8c3f-05983fb620c5",
+    "nombre": "Webcam",
+    "precio": 32000,
+    "categoria": "periféricos"
+  }
 }
 ```
 
-`POST /productos` con datos incompletos (400):
+Consultar (`GET /api/productos/:id`, 404 si no existe):
+
+```json
+{ "message": "No existe un producto con id 4094492b-52c2-40ef-8c3f-05983fb620c5" }
+```
+
+Datos incompletos (`POST`, 400):
 
 ```json
 { "message": "El campo precio es obligatorio y debe ser un número mayor o igual a 0" }
 ```
 
-`PUT /productos/1` (200):
+Eliminar (`DELETE /api/productos/:id`, 200):
 
 ```json
-{
-  "message": "Producto actualizado",
-  "data": { "id": "1", "nombre": "Teclado RGB", "precio": 50000, "categoria": "periféricos" }
-}
+{ "message": "Producto eliminado", "id": "4094492b-52c2-40ef-8c3f-05983fb620c5" }
 ```
 
-`DELETE /productos/3` (200):
+## Uso de Cloudflare KV
 
-```json
-{ "message": "Producto eliminado", "id": "3" }
+KV es un almacenamiento clave-valor global. En `wrangler.toml` se declara el binding:
+
+```toml
+[[kv_namespaces]]
+binding = "PRODUCTOS_KV"
+id = "cb451c0cae334e5e8846392a85b2c464"
 ```
 
-## Validaciones implementadas
+En el código se accede como `c.env.PRODUCTOS_KV`, con el tipo `KVNamespace` definido en `Bindings`. Cada producto se guarda como texto JSON bajo la clave `producto:<id>`:
 
-- El cuerpo de POST y PUT se lee con `await c.req.json()`. Si no es un JSON válido, responde `400`.
-- `nombre` y `categoria` son obligatorios y deben ser texto.
-- `precio` es obligatorio, debe ser un número y no puede ser negativo.
-- Si falta o es incorrecto algún campo, responde `400` con un mensaje que indica cuál.
-- En las rutas con `:id`, si el producto no existe, responde `404`.
+- Crear y actualizar: `put(clave, JSON.stringify(producto))`.
+- Leer: `get(clave)` y `JSON.parse` (devuelve `null` si no existe, y se responde 404).
+- Listar: `list({ prefix: "producto:" })` y un `get` por cada clave.
+- Eliminar: `delete(clave)`.
+
+Todas las operaciones usan `await`. Los datos se conservan al reiniciar o volver a desplegar el Worker.
+
+## CORS y medidas de seguridad
+
+- **CORS:** el middleware `cors()` de Hono se aplica a `/api/*`. Permite los métodos GET, POST, PUT, DELETE y OPTIONS y el encabezado `Content-Type`, y responde las solicitudes preflight con 204. El origen permitido sale de la variable `CORS_ORIGIN` de `wrangler.toml` (hoy `*`, porque la API es pública y de práctica; en una app real se reemplaza por el dominio del frontend).
+- **Validación de entrada:** `nombre` y `categoria` deben ser texto, `precio` un número mayor o igual a 0, y el cuerpo debe ser un JSON válido. Si no, responde 400.
+- **Manejo de errores:** `app.onError` devuelve un 500 genérico sin exponer detalles internos, y el error real queda en los logs.
+- **Sin secretos en el repositorio:** el `id` del namespace de KV es un identificador, no una credencial. `.gitignore` excluye `node_modules/`, `.wrangler/`, `.dev.vars`, `.env` y `*.log`. La autenticación con Cloudflare se hace con `wrangler login`, fuera del repositorio.
+
+## Evidencia de pruebas exitosas en producción
+
+Flujo completo contra la URL pública: crear, consultar, actualizar, verificar el cambio, listar, error de validación, eliminar y comprobar el 404. Las imágenes muestran las respuestas reales de la API desplegada (HTTP, encabezado CORS y cuerpo JSON), obtenidas con peticiones `fetch` desde el navegador.
+
+**Prueba 1: crear (201), consultar (200) y actualizar (200)**
+
+![Prueba 1](evidencias/prueba-1-crear-consultar-actualizar.jpg)
+
+**Prueba 2: el cambio persiste, listado (200) y validación (400)**
+
+![Prueba 2](evidencias/prueba-2-persistencia-listado-400.jpg)
+
+**Prueba 3: eliminar (200) y consulta posterior (404)**
+
+![Prueba 3](evidencias/prueba-3-eliminar-y-404.jpg)
+
+## Monitoreo con wrangler tail
+
+Con `npx wrangler tail` activo se ejecutó el mismo flujo de peticiones. Cada una queda registrada con su método, ruta, código y duración gracias al middleware de logs del Worker.
+
+![wrangler tail](evidencias/wrangler-tail.png)
 
 ## Estructura del proyecto
 
 | Archivo | Para qué sirve |
 | --- | --- |
-| `src/index.ts` | Aplicación Hono: interfaz `Producto`, rutas y validaciones. |
-| `wrangler.toml` | Configuración del Worker: `name` (mi-api-rest-checkpoint1), `main` (src/index.ts) y `compatibility_date`. |
+| `src/index.ts` | Aplicación Hono: interfaz `Producto`, CORS, rutas, validaciones, logs y manejo de errores. |
+| `wrangler.toml` | Configuración: nombre, entrada, variable `CORS_ORIGIN` y binding `PRODUCTOS_KV`. |
 | `package.json` | Dependencias (Hono, Wrangler, TypeScript) y scripts. |
 | `package-lock.json` | Versiones exactas de las dependencias. |
 | `tsconfig.json` | Configuración de TypeScript. |
+| `evidencias/` | Capturas de las pruebas y de los logs. |
 | `.gitignore` | Evita subir `node_modules`, `.wrangler` y archivos con credenciales. |
 
 ## Uso de IA
 
-Usé Claude como asistente para preparar el código y la documentación. Yo ejecuté el proyecto, desplegué el Worker en mi cuenta de Cloudflare y entregué el trabajo en la plataforma.
+Usé Claude como asistente para preparar el código y la documentación. Yo creé el namespace de KV, desplegué el Worker en mi cuenta de Cloudflare, ejecuté `wrangler tail` y entregué el trabajo en la plataforma.

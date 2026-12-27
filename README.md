@@ -134,10 +134,10 @@ binding = "PRODUCTOS_KV"
 id = "cb451c0cae334e5e8846392a85b2c464"
 ```
 
-En el código se accede como `c.env.PRODUCTOS_KV`, con el tipo `KVNamespace` definido en `Bindings`. Cada producto se guarda como texto JSON bajo la clave `producto:<id>`:
+El nombre del binding es **`PRODUCTOS_KV`** y es el mismo en `wrangler.toml` y en el código. Se accede como `c.env.PRODUCTOS_KV`, con el tipo `KVNamespace` definido en `Bindings`. Cada producto se guarda como texto JSON bajo la clave `producto:<id>`:
 
 - Crear y actualizar: `put(clave, JSON.stringify(producto))`.
-- Leer: `get(clave)` y `JSON.parse` (devuelve `null` si no existe, y se responde 404).
+- Leer: `get(clave, 'json')` devuelve el objeto ya convertido (o `null` si no existe, y se responde 404).
 - Listar: `list({ prefix: "producto:" })` y un `get` por cada clave.
 - Eliminar: `delete(clave)`.
 

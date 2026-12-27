@@ -71,23 +71,23 @@ app.get('/', (c) => {
 
 app.get('/api/productos', async (c) => {
   const lista = await c.env.PRODUCTOS_KV.list({ prefix: PREFIJO })
-  const valores = await Promise.all(lista.keys.map((k) => c.env.PRODUCTOS_KV.get(k.name)))
-  const data = valores
-    .filter((v): v is string => v !== null)
-    .map((v) => JSON.parse(v) as Producto)
+  const valores = await Promise.all(
+    lista.keys.map((k) => c.env.PRODUCTOS_KV.get<Producto>(k.name, 'json'))
+  )
+  const data = valores.filter((v): v is Producto => v !== null)
 
   return c.json({ message: 'Lista de productos', total: data.length, data }, 200)
 })
 
 app.get('/api/productos/:id', async (c) => {
   const id = c.req.param('id')
-  const valor = await c.env.PRODUCTOS_KV.get(PREFIJO + id)
+  const producto = await c.env.PRODUCTOS_KV.get<Producto>(PREFIJO + id, 'json')
 
-  if (valor === null) {
+  if (producto === null) {
     return c.json({ message: `No existe un producto con id ${id}` }, 404)
   }
 
-  return c.json({ message: 'Producto encontrado', data: JSON.parse(valor) as Producto }, 200)
+  return c.json({ message: 'Producto encontrado', data: producto }, 200)
 })
 
 app.post('/api/productos', async (c) => {
